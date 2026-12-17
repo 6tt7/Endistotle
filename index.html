@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Endistotle — Kill ServiceWorkers &amp; Caches</title>
+<style>
+  :root {
+    --bg: #0b0d10;
+    --panel: #14181d;
+    --line: #232a31;
+    --fg: #e6edf3;
+    --muted: #8b949e;
+    --accent: #ff5c5c;
+    --ok: #3fb950;
+    --warn: #d29922;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: var(--bg);
+    color: var(--fg);
+    display: flex;
+    justify-content: center;
+    padding: 32px 16px;
+  }
+  main { width: 100%; max-width: 820px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; font-size: 13px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 18px;
+    margin-bottom: 16px;
+  }
+  .card h2 { font-size: 15px; margin: 0 0 10px; }
+  .note {
+    border-left: 3px solid var(--warn);
+    padding: 8px 12px;
+    background: rgba(210,153,34,0.08);
+    color: var(--fg);
+    font-size: 13px;
+    border-radius: 4px;
+    margin: 0 0 16px;
+  }
+  .note b { color: var(--warn); }
+  button {
+    font: inherit;
+    cursor: pointer;
+    border: 1px solid var(--line);
+    background: #1c232b;
+    color: var(--fg);
+    padding: 9px 14px;
+    border-radius: 7px;
+    margin: 4px 6px 4px 0;
+  }
+  button:hover { border-color: #39414a; }
+  button.danger { background: var(--accent); border-color: var(--accent); color: #1a0505; font-weight: 700; }
+  button.danger:hover { filter: brightness(1.08); }
+  label.opt { display: inline-flex; align-items: center; gap: 6px; margin: 4px 14px 4px 0; font-size: 13px; color: var(--muted); }
+  pre {
+    background: #0a0c0f;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 12px;
+    margin: 12px 0 0;
+    max-height: 340px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+  .l-ok { color: var(--ok); }
+  .l-err { color: var(--accent); }
+  .l-warn { color: var(--warn); }
+  .l-dim { color: var(--muted); }
+  code { color: #79c0ff; }
+  a { color: #79c0ff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Endistotle</h1>
+  <p class="sub">Terminate ServiceWorkers, wipe caches &amp; storage — for <b>this origin</b> (<span id="origin"></span>).</p>
+
+  <div class="note">
+    <b>Scope limits (browser security model, not a bug):</b><br>
+    • A page can only unregister ServiceWorkers for <b>its own origin</b>. Other sites' workers are invisible and untouchable.<br>
+    • A page <b>cannot</b> stop, disable, or uninstall browser <b>extensions</b> — no web API exists for it. Below is <b>detection only</b>.
+  </div>
+
+  <div class="card">
+    <h2>ServiceWorkers &amp; storage (this origin)</h2>
+    <div>
+      <label class="opt"><input type="checkbox" id="opt-sw" checked> ServiceWorkers</label>
+      <label class="opt"><input type="checkbox" id="opt-cache" checked> CacheStorage</label>
+      <label class="opt"><input type="checkbox" id="opt-local" checked> local/sessionStorage</label>
+      <label class="opt"><input type="checkbox" id="opt-idb" checked> IndexedDB</label>
+      <label class="opt"><input type="checkbox" id="opt-cookie"> cookies</label>
+    </div>
+    <div style="margin-top:10px">
+      <button class="danger" id="btn-nuke">⨯ End everything selected</button>
+      <button id="btn-scan">Scan only</button>
+    </div>
+    <pre id="out"><span class="l-dim">Ready. Click a button.</span></pre>
+  </div>
+
+  <div class="card">
+    <h2>Extension detection <span class="l-dim">(cannot terminate)</span></h2>
+    <button id="btn-ext">Detect injected extension artifacts</button>
+    <pre id="ext"><span class="l-dim">Idle.</span></pre>
+  </div>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  $("origin").textContent = location.origin;
+
+  const out = $("out");
+  const extOut = $("ext");
+  const esc = (s) => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const line = (el, cls, msg) => {
+    const span = document.createElement("span");
+    span.className = cls;
+    span.innerHTML = esc(msg) + "\n";
+    el.appendChild(span);
+  };
+  const clear = (el) => { el.innerHTML = ""; };
+
+  // ---- ServiceWorkers ----
+  async function killServiceWorkers(scanOnly) {
+    if (!("serviceWorker" in navigator)) {
+      line(out, "l-dim", "• ServiceWorker API unavailable (insecure context or unsupported).");
+      return;
+    }
+    let regs = [];
+    try {
+      regs = await navigator.serviceWorker.getRegistrations();
+    } catch (e) {
+      line(out, "l-err", "• getRegistrations() failed: " + e.message);
+      return;
+    }
+    if (!regs.length) {
+      line(out, "l-dim", "• No ServiceWorker registrations for this origin.");
+      return;
+    }
+    line(out, "l-warn", `• Found ${regs.length} registration(s):`);
+    for (const reg of regs) {
+      const scope = reg.scope;
+      const states = ["installing", "waiting", "active"]
+        .map(k => reg[k] ? `${k}=${reg[k].state}` : null).filter(Boolean).join(", ");
+      line(out, "l-dim", `    scope: ${scope} [${states}]`);
+      if (scanOnly) continue;
+      // Ask active worker to skip waiting / self-unregister where possible
+      try { reg.active && reg.active.postMessage({ type: "ENDISTOTLE_TERMINATE" }); } catch (_) {}
+      try {
+        const gone = await reg.unregister();
+        line(out, gone ? "l-ok" : "l-err", `    → unregister: ${gone ? "OK" : "FAILED"}`);
+      } catch (e) {
+        line(out, "l-err", `    → unregister error: ${e.message}`);
+      }
+    }
+  }
+
+  // ---- CacheStorage ----
+  async function killCaches(scanOnly) {
+    if (!("caches" in window)) { line(out, "l-dim", "• CacheStorage unavailable."); return; }
+    let keys = [];
+    try { keys = await caches.keys(); } catch (e) { line(out, "l-err", "• caches.keys() failed: " + e.message); return; }
+    if (!keys.length) { line(out, "l-dim", "• No caches."); return; }
+    line(out, "l-warn", `• Found ${keys.length} cache(s): ${keys.join(", ")}`);
+    if (scanOnly) return;
+    for (const k of keys) {
+      try {
+        const gone = await caches.delete(k);
+        line(out, gone ? "l-ok" : "l-err", `    → delete "${k}": ${gone ? "OK" : "FAILED"}`);
+      } catch (e) { line(out, "l-err", `    → delete "${k}" error: ${e.message}`); }
+    }
+  }
+
+  // ---- Web Storage ----
+  function killWebStorage(scanOnly) {
+    for (const [name, store] of [["localStorage", window.localStorage], ["sessionStorage", window.sessionStorage]]) {
+      try {
+        const n = store.length;
+        line(out, n ? "l-warn" : "l-dim", `• ${name}: ${n} key(s)` + (n ? ` (${Object.keys(store).join(", ")})` : ""));
+        if (!scanOnly && n) { store.clear(); line(out, "l-ok", "    → cleared"); }
+      } catch (e) { line(out, "l-err", `• ${name} error: ${e.message}`); }
+    }
+  }
+
+  // ---- IndexedDB ----
+  async function killIndexedDB(scanOnly) {
+    if (!("indexedDB" in window)) { line(out, "l-dim", "• IndexedDB unavailable."); return; }
+    let dbs = [];
+    try {
+      if (indexedDB.databases) dbs = await indexedDB.databases();
+      else { line(out, "l-dim", "• indexedDB.databases() not supported — cannot enumerate."); return; }
+    } catch (e) { line(out, "l-err", "• indexedDB.databases() failed: " + e.message); return; }
+    if (!dbs.length) { line(out, "l-dim", "• No IndexedDB databases."); return; }
+    line(out, "l-warn", `• Found ${dbs.length} database(s): ${dbs.map(d => d.name).join(", ")}`);
+    if (scanOnly) return;
+    for (const d of dbs) {
+      await new Promise((resolve) => {
+        const req = indexedDB.deleteDatabase(d.name);
+        req.onsuccess = () => { line(out, "l-ok", `    → delete "${d.name}": OK`); resolve(); };
+        req.onerror = () => { line(out, "l-err", `    → delete "${d.name}": ERROR`); resolve(); };
+        req.onblocked = () => { line(out, "l-warn", `    → delete "${d.name}": BLOCKED (open connection)`); resolve(); };
+      });
+    }
+  }
+
+  // ---- Cookies (this origin, JS-visible only) ----
+  function killCookies(scanOnly) {
+    const raw = document.cookie;
+    if (!raw) { line(out, "l-dim", "• No JS-visible cookies (HttpOnly cookies are invisible)."); return; }
+    const names = raw.split(";").map(c => c.split("=")[0].trim()).filter(Boolean);
+    line(out, "l-warn", `• ${names.length} JS-visible cookie(s): ${names.join(", ")}`);
+    if (scanOnly) return;
+    const paths = ["/", location.pathname];
+    const host = location.hostname;
+    const domains = [host, "." + host];
+    for (const name of names) {
+      for (const p of paths) for (const d of domains) {
+        document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=${p}; domain=${d}`;
+        document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=${p}`;
+      }
+    }
+    line(out, "l-ok", "    → cleared (HttpOnly/secure-flagged cookies may persist)");
+  }
+
+  async function run(scanOnly) {
+    clear(out);
+    line(out, "l-dim", `=== ${scanOnly ? "SCAN" : "TERMINATE"} @ ${new Date().toLocaleTimeString()} — ${location.origin} ===`);
+    if ($("opt-sw").checked)    { await killServiceWorkers(scanOnly); }
+    if ($("opt-cache").checked) { await killCaches(scanOnly); }
+    if ($("opt-local").checked) { killWebStorage(scanOnly); }
+    if ($("opt-idb").checked)   { await killIndexedDB(scanOnly); }
+    if ($("opt-cookie").checked){ killCookies(scanOnly); }
+    line(out, "l-ok", scanOnly ? "=== scan done ===" : "=== done — reload the page to confirm workers are gone ===");
+  }
+
+  $("btn-nuke").addEventListener("click", () => run(false));
+  $("btn-scan").addEventListener("click", () => run(true));
+
+  // ---- Extension detection (informational; termination is impossible) ----
+  function detectExtensions() {
+    clear(extOut);
+    line(extOut, "l-dim", "Scanning page for extension footprints (best-effort, non-exhaustive)...");
+    let hits = 0;
+
+    // 1. Nodes injected with extension URL schemes.
+    const schemes = ["chrome-extension://", "moz-extension://", "safari-web-extension://", "ms-browser-extension://"];
+    const all = document.querySelectorAll("*");
+    const seenIds = new Set();
+    all.forEach(el => {
+      for (const attr of el.attributes || []) {
+        for (const s of schemes) {
+          if (String(attr.value).includes(s)) {
+            const id = attr.value.split(s)[1]?.split("/")[0] || "?";
+            const key = s + id;
+            if (!seenIds.has(key)) {
+              seenIds.add(key);
+              hits++;
+              line(extOut, "l-warn", `• resource: ${s}${id}  (on <${el.tagName.toLowerCase()} ${attr.name}>)`);
+            }
+          }
+        }
+      }
+    });
+
+    // 2. Suspicious injected root nodes / attributes extensions commonly add.
+    const markers = [
+      ["[data-extension]", "data-extension attribute"],
+      ["[data-grammarly-shadow-root]", "Grammarly"],
+      ["grammarly-extension", "Grammarly"],
+      ["#gtx-trans", "Google Translate ext"],
+      ["div[id^='veepn']", "VeePN VPN"],
+      ["[data-lastpass-icon-root]", "LastPass"],
+      ["[data-dashlane-rid]", "Dashlane"],
+      ["[bis_skin_checked]", "Bitdefender"],
+      ["cib-serp", "MS Copilot sidebar"],
+    ];
+    for (const [sel, label] of markers) {
+      try { if (document.querySelector(sel)) { hits++; line(extOut, "l-warn", `• DOM marker: ${label} (${sel})`); } }
+      catch (_) {}
+    }
+
+    // 3. window properties some extensions leak.
+    const props = ["chrome", "__REACT_DEVTOOLS_GLOBAL_HOOK__", "__REDUX_DEVTOOLS_EXTENSION__", "Grammarly", "__firefox__"];
+    for (const p of props) {
+      if (p in window) { line(extOut, "l-dim", `• window.${p} present (may be extension or browser built-in)`); }
+    }
+
+    line(extOut, hits ? "l-warn" : "l-ok",
+      `\nDetected ${hits} likely artifact(s). Detection is partial and spoofable; many extensions leave no page trace.`);
+    line(extOut, "l-err", "Note: a web page CANNOT disable or remove any of these. Manage extensions in the browser's own settings.");
+  }
+  $("btn-ext").addEventListener("click", detectExtensions);
+})();
+</script>
+</body>
+</html>
