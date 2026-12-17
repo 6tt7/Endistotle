@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>New Tab</title>
+<style>
+  :root {
+    --desk1: #1e3c72; --desk2: #2a5298;
+    --bar: #202124; --tabbar: #35363a; --tab: #202124; --tabh: #2c2d30;
+    --fg: #e8eaed; --muted: #9aa0a6; --omni: #202124; --omnib: #3c4043;
+    --accent: #8ab4f8;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--fg);
+    background: linear-gradient(135deg, var(--desk1), var(--desk2));
+    user-select: none;
+  }
+
+  /* ---------- launcher (shown when not yet cloaked) ---------- */
+  #launcher {
+    position: fixed; inset: 0; display: none;
+    align-items: center; justify-content: center; flex-direction: column; gap: 14px;
+    background: #0b0d10;
+  }
+  #launcher h1 { margin: 0; font-size: 22px; }
+  #launcher p { margin: 0; color: var(--muted); max-width: 420px; text-align: center; }
+  .btn {
+    font: inherit; cursor: pointer; border: 0; border-radius: 8px;
+    padding: 10px 18px; background: var(--accent); color: #0b1a33; font-weight: 600;
+  }
+  .btn.ghost { background: transparent; color: var(--muted); border: 1px solid #333; }
+
+  /* ---------- desktop ---------- */
+  #desktop { position: fixed; inset: 0 0 44px 0; display: none; }
+  .icon {
+    position: absolute; width: 84px; text-align: center; padding: 8px 4px;
+    border-radius: 6px; cursor: default; color: #fff; text-shadow: 0 1px 2px #000a;
+  }
+  .icon:hover { background: #ffffff22; }
+  .icon .img { width: 48px; height: 48px; margin: 0 auto 6px; }
+
+  #taskbar {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 44px; display: none;
+    align-items: center; gap: 6px; padding: 0 8px;
+    background: #111418ee; backdrop-filter: blur(10px); border-top: 1px solid #ffffff14;
+  }
+  .tb-item {
+    height: 34px; min-width: 34px; padding: 0 10px; display: flex; align-items: center; gap: 8px;
+    border-radius: 6px; cursor: pointer; color: var(--fg);
+  }
+  .tb-item:hover { background: #ffffff1a; }
+  .tb-item.active { background: #ffffff22; box-shadow: inset 0 -2px 0 var(--accent); }
+  #clock { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; padding-right: 6px; }
+
+  /* ---------- browser window ---------- */
+  .win {
+    position: absolute; display: flex; flex-direction: column;
+    background: var(--bar); border-radius: 8px; overflow: hidden;
+    box-shadow: 0 18px 50px #0008, 0 0 0 1px #0006;
+    min-width: 420px; min-height: 260px;
+  }
+  .win.max { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; border-radius: 0; }
+  .win.hidden { display: none; }
+
+  .tabbar {
+    display: flex; align-items: flex-end; height: 38px; background: var(--tabbar);
+    padding: 0 0 0 8px; gap: 2px;
+  }
+  .tabs { display: flex; flex: 1; min-width: 0; align-items: flex-end; gap: 2px; height: 100%; }
+  .tab {
+    flex: 0 1 220px; min-width: 60px; height: 32px; display: flex; align-items: center; gap: 8px;
+    padding: 0 8px 0 12px; border-radius: 8px 8px 0 0; color: var(--muted); cursor: default;
+  }
+  .tab:hover { background: var(--tabh); }
+  .tab.active { background: var(--tab); color: var(--fg); }
+  .tab .fav { width: 16px; height: 16px; flex: none; border-radius: 3px; }
+  .tab .ttl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tab .x {
+    width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 14px; line-height: 1; color: var(--muted); flex: none;
+  }
+  .tab .x:hover { background: #ffffff22; color: var(--fg); }
+  .newtab {
+    width: 28px; height: 28px; margin: 0 4px 3px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 20px; color: var(--muted); cursor: pointer; flex: none;
+  }
+  .newtab:hover { background: #ffffff1a; }
+  .winctl { display: flex; height: 100%; align-self: stretch; }
+  .winctl div { width: 44px; display: grid; place-items: center; cursor: pointer; color: var(--muted); font-size: 14px; }
+  .winctl div:hover { background: #ffffff1a; color: var(--fg); }
+  .winctl .close:hover { background: #e81123; color: #fff; }
+
+  .toolbar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; background: var(--tab); }
+  .nav {
+    width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+    cursor: pointer; color: var(--fg); font-size: 16px;
+  }
+  .nav:hover { background: #ffffff1a; }
+  .nav.dis { color: #5f6368; pointer-events: none; }
+  .omni {
+    flex: 1; height: 34px; border-radius: 17px; background: var(--omnib); display: flex; align-items: center;
+    padding: 0 14px; gap: 8px;
+  }
+  .omni:focus-within { background: var(--omni); box-shadow: 0 0 0 2px var(--accent); }
+  .omni input {
+    flex: 1; background: transparent; border: 0; outline: 0; color: var(--fg); font: inherit; font-size: 14px;
+    user-select: text;
+  }
+  .omni .lock { color: var(--muted); font-size: 12px; }
+
+  .viewport { position: relative; flex: 1; background: #fff; }
+  .viewport iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; display: none; }
+  .viewport iframe.on { display: block; }
+  .viewport .ntp { position: absolute; inset: 0; display: none; background: #202124; color: var(--fg);
+    flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+  .viewport .ntp.on { display: flex; }
+  .ntp .logo { font-size: 64px; font-weight: 500; letter-spacing: -2px; }
+  .ntp .logo span:nth-child(1){color:#4285f4}.ntp .logo span:nth-child(2){color:#ea4335}
+  .ntp .logo span:nth-child(3){color:#fbbc05}.ntp .logo span:nth-child(4){color:#4285f4}
+  .ntp .logo span:nth-child(5){color:#34a853}.ntp .logo span:nth-child(6){color:#ea4335}
+  .ntp .search {
+    width: min(560px, 80%); height: 46px; border-radius: 23px; background: #303134; border: 1px solid #5f6368;
+    display: flex; align-items: center; padding: 0 18px;
+  }
+  .ntp .search input { flex: 1; background: transparent; border: 0; outline: 0; color: var(--fg); font: inherit; font-size: 15px; user-select: text; }
+  .ntp .tiles { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; max-width: 600px; }
+  .ntp .tile { width: 96px; text-align: center; padding: 12px 4px; border-radius: 8px; cursor: pointer; color: var(--fg); }
+  .ntp .tile:hover { background: #ffffff12; }
+  .ntp .tile .circ { width: 48px; height: 48px; border-radius: 50%; background: #303134; margin: 0 auto 8px;
+    display: grid; place-items: center; font-weight: 700; font-size: 18px; }
+  .ntp .tile .lbl { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .resize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; }
+  .drag-shield { position: fixed; inset: 0; z-index: 99999; display: none; }
+</style>
+</head>
+<body>
+
+<!-- Launcher: shown on the normal page; one click opens the VM inside an about:blank tab -->
+<div id="launcher">
+  <h1>Mini VM</h1>
+  <p>Opens a tiny desktop with a browser inside an <code>about:blank</code> tab.</p>
+  <div style="display:flex;gap:10px">
+    <button class="btn" id="cloak">Open in about:blank</button>
+    <button class="btn ghost" id="here">Run here instead</button>
+  </div>
+  <p id="popnote" style="font-size:12px"></p>
+</div>
+
+<div id="desktop">
+  <div class="icon" id="chromeIcon" style="left:16px;top:16px">
+    <svg class="img" viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#db4437"/><path d="M24 24 L43 13 A22 22 0 0 1 35 43 Z" fill="#f4b400"/><path d="M24 24 L35 43 A22 22 0 0 1 5 13 Z" fill="#0f9d58"/><path d="M24 24 L5 13 A22 22 0 0 1 43 13 Z" fill="#db4437"/><circle cx="24" cy="24" r="10" fill="#fff"/><circle cx="24" cy="24" r="8" fill="#4285f4"/></svg>
+    Chrome
+  </div>
+</div>
+
+<div id="taskbar">
+  <div class="tb-item" id="tbChrome" title="Chrome">
+    <svg width="20" height="20" viewBox="0 0 48 48"><circle cx="24" cy="24" r="22" fill="#db4437"/><path d="M24 24 L43 13 A22 22 0 0 1 35 43 Z" fill="#f4b400"/><path d="M24 24 L35 43 A22 22 0 0 1 5 13 Z" fill="#0f9d58"/><circle cx="24" cy="24" r="10" fill="#fff"/><circle cx="24" cy="24" r="8" fill="#4285f4"/></svg>
+  </div>
+  <div id="clock"></div>
+</div>
+
+<div class="drag-shield" id="shield"></div>
+
+<template id="winTpl">
+  <div class="win">
+    <div class="tabbar">
+      <div class="tabs"></div>
+      <div class="newtab" title="New tab">+</div>
+      <div class="winctl">
+        <div class="min" title="Minimize">&#8212;</div>
+        <div class="maxb" title="Maximize">&#9744;</div>
+        <div class="close" title="Close">&#10005;</div>
+      </div>
+    </div>
+    <div class="toolbar">
+      <div class="nav back dis" title="Back">&#8592;</div>
+      <div class="nav fwd dis" title="Forward">&#8594;</div>
+      <div class="nav reload" title="Reload">&#8635;</div>
+      <div class="nav home" title="Home">&#8962;</div>
+      <div class="omni"><span class="lock">&#128274;</span><input spellcheck="false" placeholder="Search Google or type a URL"></div>
+    </div>
+    <div class="viewport"></div>
+    <div class="resize"></div>
+  </div>
+</template>
+
+<script>
+(() => {
+  // ---------------- about:blank cloak ----------------
+  const isTop = window.top === window.self;
+  const launcher = document.getElementById('launcher');
+
+  function openCloaked() {
+    const w = window.open('about:blank', '_blank');
+    if (!w) {
+      document.getElementById('popnote').textContent = 'Popup blocked — allow popups for this site and try again.';
+      return false;
+    }
+    const d = w.document;
+    d.title = 'New Tab';
+    const link = d.createElement('link');
+    link.rel = 'icon';
+    link.href = 'data:,';
+    d.head.appendChild(link);
+    Object.assign(d.body.style, { margin: '0', height: '100vh', overflow: 'hidden' });
+    const f = d.createElement('iframe');
+    f.src = location.href.split('#')[0] + '#vm';
+    f.allow = 'fullscreen; clipboard-read; clipboard-write; autoplay';
+    Object.assign(f.style, { border: '0', width: '100%', height: '100%', display: 'block' });
+    d.body.appendChild(f);
+    return true;
+  }
+
+  function boot() {
+    launcher.style.display = 'none';
+    document.getElementById('desktop').style.display = 'block';
+    document.getElementById('taskbar').style.display = 'flex';
+    openBrowser();
+  }
+
+
+  // ---------------- clock ----------------
+  const clock = document.getElementById('clock');
+  const tick = () => clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  tick(); setInterval(tick, 10000);
+
+  // ---------------- URL helpers ----------------
+  const HOME = 'chrome://newtab';
+  function toUrl(input) {
+    const s = input.trim();
+    if (!s) return HOME;
+    if (s === HOME) return HOME;
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
+    if (/^[^\s]+\.[a-z]{2,}(\/.*)?$/i.test(s) || /^localhost(:\d+)?/.test(s)) return 'https://' + s;
+    // igu=1 is Google's frame-friendly mode, so search results render inside the iframe
+    return 'https://www.google.com/search?igu=1&q=' + encodeURIComponent(s);
+  }
+  function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } }
+  function favOf(u) { try { return 'https://www.google.com/s2/favicons?sz=32&domain=' + new URL(u).hostname; } catch { return ''; } }
+
+  const SHORTCUTS = [
+    ['Google', 'https://www.google.com/webhp?igu=1'],
+    ['Wikipedia', 'https://en.wikipedia.org'],
+    ['Bing', 'https://www.bing.com'],
+    ['DuckDuckGo', 'https://duckduckgo.com'],
+    ['Archive', 'https://web.archive.org'],
+    ['Desmos', 'https://www.desmos.com/calculator'],
+  ];
+
+  // ---------------- browser window ----------------
+  let win = null, z = 10;
+  const tbChrome = document.getElementById('tbChrome');
+
+  function openBrowser() {
+    if (win) { win.el.classList.remove('hidden'); focusWin(); return; }
+    const el = document.getElementById('winTpl').content.firstElementChild.cloneNode(true);
+    const W = Math.min(1100, innerWidth - 80), H = Math.min(720, innerHeight - 120);
+    Object.assign(el.style, { left: (innerWidth - W) / 2 + 'px', top: '30px', width: W + 'px', height: H + 'px' });
+    document.getElementById('desktop').appendChild(el);
+
+    win = {
+      el, tabs: [], active: null,
+      tabsEl: el.querySelector('.tabs'),
+      vp: el.querySelector('.viewport'),
+      omni: el.querySelector('.omni input'),
+      back: el.querySelector('.back'), fwd: el.querySelector('.fwd'),
+    };
+    if (innerWidth < 900) el.classList.add('max');
+
+    el.querySelector('.newtab').onclick = () => newTab();
+    el.querySelector('.min').onclick = () => { el.classList.add('hidden'); tbChrome.classList.remove('active'); };
+    el.querySelector('.maxb').onclick = () => el.classList.toggle('max');
+    el.querySelector('.close').onclick = closeBrowser;
+    el.querySelector('.reload').onclick = () => win.active && load(win.active, win.active.hist[win.active.idx], false);
+    el.querySelector('.home').onclick = () => win.active && navigate(win.active, HOME);
+    win.back.onclick = () => step(-1);
+    win.fwd.onclick = () => step(1);
+    win.omni.addEventListener('keydown', e => { if (e.key === 'Enter') { navigate(win.active, toUrl(win.omni.value)); win.omni.blur(); } });
+    win.omni.addEventListener('focus', () => win.omni.select());
+    el.addEventListener('mousedown', focusWin);
+
+    makeDraggable(el, el.querySelector('.tabbar'));
+    makeResizable(el, el.querySelector('.resize'));
+    newTab();
+    focusWin();
+  }
+
+  function closeBrowser() {
+    win.el.remove(); win = null; tbChrome.classList.remove('active');
+  }
+  function focusWin() { if (win) { win.el.style.zIndex = ++z; tbChrome.classList.add('active'); } }
+
+  function newTab(url = HOME) {
+    const t = { hist: [], idx: -1, title: 'New Tab' };
+    t.tabEl = document.createElement('div');
+    t.tabEl.className = 'tab';
+    t.tabEl.innerHTML = '<img class="fav" alt=""><span class="ttl"></span><span class="x" title="Close tab">&times;</span>';
+    t.tabEl.onmousedown = e => { if (!e.target.classList.contains('x')) activate(t); };
+    t.tabEl.onauxclick = e => { if (e.button === 1) closeTab(t); };
+    t.tabEl.querySelector('.x').onclick = () => closeTab(t);
+    win.tabsEl.appendChild(t.tabEl);
+
+    t.frame = document.createElement('iframe');
+    t.frame.setAttribute('allow', 'fullscreen; autoplay; clipboard-read; clipboard-write; encrypted-media');
+    t.frame.setAttribute('referrerpolicy', 'no-referrer');
+    t.frame.onload = () => { if (!t.frame.src || t.frame.src === 'about:blank') return; t.title = hostOf(t.hist[t.idx]); paintTab(t); };
+    win.vp.appendChild(t.frame);
+
+    t.ntp = buildNtp(t);
+    win.vp.appendChild(t.ntp);
+
+    win.tabs.push(t);
+    navigate(t, url);
+    activate(t);
+    if (url === HOME) setTimeout(() => t.ntp.querySelector('input').focus(), 0);
+    return t;
+  }
+
+  function buildNtp(t) {
+    const n = document.createElement('div');
+    n.className = 'ntp';
+    n.innerHTML = '<div class="logo"><span>G</span><span>o</span><span>o</span><span>g</span><span>l</span><span>e</span></div>' +
+      '<div class="search"><input spellcheck="false" placeholder="Search Google or type a URL"></div><div class="tiles"></div>';
+    const inp = n.querySelector('input');
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') navigate(t, toUrl(inp.value)); });
+    const tiles = n.querySelector('.tiles');
+    for (const [name, url] of SHORTCUTS) {
+      const d = document.createElement('div');
+      d.className = 'tile';
+      d.innerHTML = `<div class="circ"><img src="${favOf(url)}" width="24" height="24" alt="${name[0]}"></div><div class="lbl">${name}</div>`;
+      d.onclick = () => navigate(t, url);
+      tiles.appendChild(d);
+    }
+    return n;
+  }
+
+  function activate(t) {
+    win.active = t;
+    for (const x of win.tabs) {
+      const on = x === t;
+      x.tabEl.classList.toggle('active', on);
+      const ntp = x.hist[x.idx] === HOME;
+      x.frame.classList.toggle('on', on && !ntp);
+      x.ntp.classList.toggle('on', on && ntp);
+    }
+    syncChrome();
+  }
+
+  function closeTab(t) {
+    const i = win.tabs.indexOf(t);
+    t.tabEl.remove(); t.frame.remove(); t.ntp.remove();
+    win.tabs.splice(i, 1);
+    if (!win.tabs.length) return closeBrowser();
+    if (win.active === t) activate(win.tabs[Math.min(i, win.tabs.length - 1)]);
+  }
+
+  function navigate(t, url) {
+    t.hist = t.hist.slice(0, t.idx + 1);
+    t.hist.push(url);
+    t.idx = t.hist.length - 1;
+    load(t, url);
+  }
+
+  function step(d) {
+    const t = win.active;
+    const ni = t.idx + d;
+    if (ni < 0 || ni >= t.hist.length) return;
+    t.idx = ni;
+    load(t, t.hist[ni]);
+  }
+
+  function load(t, url) {
+    if (url === HOME) {
+      t.frame.removeAttribute('src');
+      t.title = 'New Tab';
+      t.ntp.querySelector('input').value = '';
+    } else {
+      t.frame.src = 'about:blank';
+      setTimeout(() => { t.frame.src = url; }, 0);
+      t.title = 'Loading…';
+    }
+    paintTab(t);
+    if (win.active === t) activate(t);
+  }
+
+  function paintTab(t) {
+    const url = t.hist[t.idx];
+    t.tabEl.querySelector('.ttl').textContent = t.title;
+    t.tabEl.title = url === HOME ? 'New Tab' : url;
+    const img = t.tabEl.querySelector('.fav');
+    if (url === HOME) { img.style.visibility = 'hidden'; } else { img.style.visibility = 'visible'; img.src = favOf(url); }
+    if (win.active === t) syncChrome();
+  }
+
+  function syncChrome() {
+    const t = win.active; if (!t) return;
+    const url = t.hist[t.idx];
+    if (document.activeElement !== win.omni) win.omni.value = url === HOME ? '' : url;
+    win.back.classList.toggle('dis', t.idx <= 0);
+    win.fwd.classList.toggle('dis', t.idx >= t.hist.length - 1);
+    document.title = t.title;
+  }
+
+  // ---------------- drag / resize ----------------
+  const shield = document.getElementById('shield');
+  function makeDraggable(el, handle) {
+    handle.addEventListener('mousedown', e => {
+      if (e.target.closest('.tab, .newtab, .winctl') || el.classList.contains('max')) return;
+      const sx = e.clientX - el.offsetLeft, sy = e.clientY - el.offsetTop;
+      shield.style.display = 'block'; shield.style.cursor = 'move';
+      const mv = ev => { el.style.left = ev.clientX - sx + 'px'; el.style.top = Math.max(0, ev.clientY - sy) + 'px'; };
+      const up = () => { shield.style.display = 'none'; removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
+      addEventListener('mousemove', mv); addEventListener('mouseup', up);
+    });
+    handle.addEventListener('dblclick', e => { if (!e.target.closest('.tab, .newtab, .winctl')) el.classList.toggle('max'); });
+  }
+  function makeResizable(el, grip) {
+    grip.addEventListener('mousedown', e => {
+      e.preventDefault();
+      const sx = e.clientX, sy = e.clientY, w = el.offsetWidth, h = el.offsetHeight;
+      shield.style.display = 'block'; shield.style.cursor = 'nwse-resize';
+      const mv = ev => { el.style.width = Math.max(420, w + ev.clientX - sx) + 'px'; el.style.height = Math.max(260, h + ev.clientY - sy) + 'px'; };
+      const up = () => { shield.style.display = 'none'; removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
+      addEventListener('mousemove', mv); addEventListener('mouseup', up);
+    });
+  }
+
+  // ---------------- desktop wiring + shortcuts ----------------
+  document.getElementById('chromeIcon').ondblclick = openBrowser;
+  tbChrome.onclick = () => {
+    if (!win) return openBrowser();
+    if (win.el.classList.contains('hidden')) { win.el.classList.remove('hidden'); focusWin(); }
+    else if (+win.el.style.zIndex === z) { win.el.classList.add('hidden'); tbChrome.classList.remove('active'); }
+    else focusWin();
+  };
+  addEventListener('keydown', e => {
+    if (!win || !(e.ctrlKey || e.metaKey) || !e.altKey) return;
+    // Ctrl+Alt+T new tab, Ctrl+Alt+W close tab, Ctrl+Alt+L focus address bar (real Ctrl+T/W belong to the outer browser)
+    const k = e.key.toLowerCase();
+    if (k === 't') { e.preventDefault(); newTab(); }
+    else if (k === 'w') { e.preventDefault(); win.active && closeTab(win.active); }
+    else if (k === 'l') { e.preventDefault(); win.omni.focus(); }
+  });
+
+  // ---------------- start ----------------
+  if (isTop && location.hash !== '#vm') {
+    launcher.style.display = 'flex';
+    document.getElementById('cloak').onclick = () => {
+      if (openCloaked()) launcher.innerHTML = '<p>Opened in a new about:blank tab. You can close this one.</p>';
+    };
+    document.getElementById('here').onclick = boot;
+  } else {
+    boot();
+  }
+})();
+</script>
+</body>
+</html>
