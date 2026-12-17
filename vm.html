@@ -148,6 +148,10 @@
     <button class="btn" id="cloak">Open in about:blank</button>
     <button class="btn ghost" id="here">Run here instead</button>
   </div>
+  <div style="display:flex;flex-direction:column;gap:4px;align-items:center;margin-top:6px">
+    <label style="font-size:12px;color:#9aa0a6">Proxy server (run <code>node server.js</code>) — lets framed-blocked sites load. Empty = off.</label>
+    <input id="proxyInput" spellcheck="false" style="width:280px;padding:7px 10px;border-radius:6px;border:1px solid #333;background:#14181d;color:#e8eaed;font:inherit" placeholder="http://localhost:8080">
+  </div>
   <p id="popnote" style="font-size:12px"></p>
 </div>
 
@@ -229,6 +233,17 @@
   const clock = document.getElementById('clock');
   const tick = () => clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   tick(); setInterval(tick, 10000);
+
+  // ---------------- proxy ----------------
+  // Sites that refuse framing (TikTok, YouTube, logins) only load through the
+  // proxy server (server.js). PROXY is its base URL; empty means load directly.
+  let PROXY = localStorage.getItem('vmproxy');
+  if (PROXY === null) PROXY = location.protocol.startsWith('http') ? location.origin : 'http://localhost:8080';
+  function setProxy(v) { PROXY = (v || '').trim().replace(/\/+$/, ''); localStorage.setItem('vmproxy', PROXY); }
+  function proxify(u) {
+    if (!PROXY || !/^https?:/i.test(u)) return u;
+    return PROXY + '/go/' + u;
+  }
 
   // ---------------- URL helpers ----------------
   const HOME = 'chrome://newtab';
@@ -382,7 +397,7 @@
       t.ntp.querySelector('input').value = '';
     } else {
       t.frame.src = 'about:blank';
-      setTimeout(() => { t.frame.src = url; }, 0);
+      setTimeout(() => { t.frame.src = proxify(url); }, 0);
       t.title = 'Loading…';
     }
     paintTab(t);
@@ -451,10 +466,14 @@
   // ---------------- start ----------------
   if (isTop && location.hash !== '#vm') {
     launcher.style.display = 'flex';
+    const pin = document.getElementById('proxyInput');
+    pin.value = PROXY;
+    pin.addEventListener('input', () => setProxy(pin.value));
     document.getElementById('cloak').onclick = () => {
+      setProxy(pin.value);
       if (openCloaked()) launcher.innerHTML = '<p>Opened in a new about:blank tab. You can close this one.</p>';
     };
-    document.getElementById('here').onclick = boot;
+    document.getElementById('here').onclick = () => { setProxy(pin.value); boot(); };
   } else {
     boot();
   }
