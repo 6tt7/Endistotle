@@ -138,6 +138,11 @@
       line(out, "l-dim", "• ServiceWorker API unavailable (insecure context or unsupported).");
       return;
     }
+    if (!window.isSecureContext) {
+      line(out, "l-warn", "• Skipped: ServiceWorkers require a secure context (https:// or http://localhost).");
+      line(out, "l-dim", `    You opened this over ${location.protocol}// — serve it instead, e.g.  python3 -m http.server`);
+      return;
+    }
     let regs = [];
     try {
       regs = await navigator.serviceWorker.getRegistrations();
