@@ -109,6 +109,26 @@
   </div>
 
   <div class="card">
+    <h2>Chromebook / no-hosting, no-extensions</h2>
+    <p class="l-dim" style="font-size:13px;margin:0 0 10px">
+      This page only kills <b>its own</b> origin. To clean a different site with no server and no
+      extension, run the wipe <b>inside that site's tab</b> via a bookmarklet:
+    </p>
+    <p style="margin:0 0 10px">
+      Drag this to your bookmarks bar →
+      <a id="bm" style="font-weight:700;padding:4px 10px;border:1px solid var(--line);border-radius:6px;text-decoration:none">⨯ Endistotle</a>
+      <span class="l-dim" style="font-size:12px">(or: new bookmark → paste the URL from <code>bookmarklet.js</code>)</span>
+    </p>
+    <p class="l-dim" style="font-size:13px;margin:0">
+      Kill workers across <b>all</b> origins (the only way): open
+      <code>chrome://serviceworker-internals/</code> and click Unregister.
+      Per-site storage: <code>chrome://settings/siteData</code>.
+      Clear everything: <code>Ctrl+Shift+Delete</code>.
+      <br><span class="l-warn">If managed policy blocks DevTools and chrome:// pages, only Chrome Settings → clear browsing data will work.</span>
+    </p>
+  </div>
+
+  <div class="card">
     <h2>Extension detection <span class="l-dim">(cannot terminate)</span></h2>
     <button id="btn-ext">Detect injected extension artifacts</button>
     <pre id="ext"><span class="l-dim">Idle.</span></pre>
@@ -120,6 +140,9 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
   $("origin").textContent = location.origin;
+
+  // Draggable bookmarklet (same origin-scoped wipe, runs in whatever tab it's clicked on).
+  $("bm").href = "javascript:(async()=>{try{const o=location.origin;let s=0;if(self.isSecureContext&&navigator.serviceWorker){const r=await navigator.serviceWorker.getRegistrations();for(const g of r){await g.unregister();s++}}let c=0;if(window.caches){const k=await caches.keys();for(const x of k){await caches.delete(x);c++}}try{localStorage.clear();sessionStorage.clear()}catch(e){}let d=0;if(window.indexedDB&&indexedDB.databases){const b=await indexedDB.databases();for(const x of b){try{indexedDB.deleteDatabase(x.name);d++}catch(e){}}}alert('Endistotle @ '+o+'\\nServiceWorkers unregistered: '+s+'\\nCaches deleted: '+c+'\\nIndexedDB dropped: '+d+'\\nlocal/session storage cleared.\\n\\nReload to confirm.')}catch(e){alert('Endistotle error: '+e.message)}})();";
 
   const out = $("out");
   const extOut = $("ext");
